@@ -6,6 +6,12 @@ on:
   issue_comment:
     types: [created]
 
+# One review at a time per PR. A new PR event supersedes an in-flight run; comment events only
+# queue, so an unrelated comment never cancels a review.
+concurrency:
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions: {}
 
 jobs:
