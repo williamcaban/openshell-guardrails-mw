@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI agents working on or operating this repo. Humans: see README.md.
+Guidance for AI agents working on or operating this repo. Humans: see README.md and `docs/`.
 
 ## What this is
 An experimental OpenShell supervisor middleware (gRPC, HTTP hooks, `HTTP_REQUEST` / `PRE_CREDENTIALS`, and `HTTP_RESPONSE` / `PRE_RETURN`, whole-body mode). It sends request bodies, and with `responses: check` response bodies, to a NeMo Guardrails `POST /v1/checks` endpoint, using only that endpoint with the rails the server has configured, and turns the answer into allow, deny (403) or allow-with-rewritten-body. Research-preview contract: protos are pinned to OpenShell commit `1baf3f5` (identical in releases 0.1.9 and 0.1.11).
@@ -21,7 +21,7 @@ An experimental OpenShell supervisor middleware (gRPC, HTTP hooks, `HTTP_REQUEST
 | `guardrails_mw/_proto.py` | Imports generated stubs from `gen/` |
 | `tests/` | pytest: `unit/` (no servers), `integration/` (fake NeMo, TLS + JWT, process), `nemo/` (real NeMo); `helpers.py`, `conftest.py`, NeMo test configs |
 | `deploy/` | `k8s.yaml`, `networkpolicy.example.yaml`, gateway registration and policy examples, `test-nemo-mask/`, `test-nemo-llm/` |
-| `docs/architecture.svg` | Request-path diagram (embedded in README) |
+| `docs/` | `architecture.svg` (embedded in README), `behavior.md`, `responses.md`, `testing.md`, `test-status.md`, `performance.md`, `roadmap.md` |
 
 Put new logic in the module that owns it. Keep `messages.py` free of I/O and `service.py` free of guardrails policy. Parse policy config with `parse_policy`, never read the raw dict.
 
@@ -83,6 +83,7 @@ A fake-backed or in-process pass is not proof. A bug that made the real gateway 
 - Re-diff the two protos on every OpenShell upgrade.
 
 ## Rules for agents
+- Keep the docs with the change: behavior in `docs/behavior.md` or `docs/responses.md`, verification in `docs/test-status.md`, measurements in `docs/performance.md`, limits and open items in `docs/roadmap.md`.
 - Ask the user before changing a shared gateway config, restarting the gateway, registering a middleware, or reading or copying any credential. Back up first (git-ignored `deploy/*.local.yaml`).
 - Never print or commit tokens, private keys, kubeconfig contexts, internal hostnames or cluster names. Use generic wording ("RHAI 3.6 EA2 cluster") in committed files.
 - Use `oc`, not `kubectl`. In zsh a variable holding flags is not word-split, so write flags literally.
@@ -93,7 +94,7 @@ A fake-backed or in-process pass is not proof. A bug that made the real gateway 
 - Style: no em-dashes, direct statements, label "verified" versus "not verified".
 
 ## Known limits (do not claim otherwise)
-Evidence and detail are in README.md "Test status" and "Known limits".
+Evidence and detail are in `docs/test-status.md` and `docs/roadmap.md`.
 - Defaults are unchanged: input rails see only the latest user message (`input_scope: all_user_turns` changes this), tool traffic is checked only with `rail_types` listing `tool_call` / `tool_result`, and responses only with `responses: check`.
 - Text outside the messages (`system`, `metadata`, message `name`, ...) is checked; `tools` definitions and top-level key names are not.
 - With default `tool_history: together` and the tested real judge at 5 s, requests fail closed from the fourth tool exchange. `per_exchange` avoids this but assumes each exchange can be judged alone and skips cached passes.

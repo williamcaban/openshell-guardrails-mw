@@ -20,7 +20,7 @@ SETTING_KEYS = frozenset({
     "model", "tool_choice", "response_format", "service_tier", "reasoning_effort", "modalities",
     "thinking", "stream_options",
 })
-# Tool definitions go to the server as `tools` when the tool_call rail is requested (README, Known limits).
+# Tool definitions go to the server as `tools` when the tool_call rail is requested (docs/roadmap.md).
 NOT_EXTRA_TEXT = SETTING_KEYS | {"messages", "tools"}
 
 Message = dict[str, Any]

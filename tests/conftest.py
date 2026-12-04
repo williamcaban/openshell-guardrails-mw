@@ -1,5 +1,5 @@
-"""Shared fixtures. NeMo-backed fixtures start local NeMo servers from .venv-nemo (see README
-"Tests") and skip when it is missing, or use an existing server named by NEMO_MASK_URL /
+"""Shared fixtures. NeMo-backed fixtures start local NeMo servers from .venv-nemo (see
+docs/testing.md) and skip when it is missing, or use an existing server named by NEMO_MASK_URL /
 NEMO_LLM_URL (+ NEMO_LLM_MODEL)."""
 from __future__ import annotations
 
