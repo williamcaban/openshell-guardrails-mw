@@ -1,0 +1,35 @@
+# Network policies for the middleware namespace. NOT VERIFIED on a cluster: edit, apply, then run the
+# end-to-end checks in AGENTS.md. A wrong rule blocks the middleware, and every guarded request then
+# fails closed (403 middleware_failed).
+#
+# Edit before applying:
+#   - <gateway-namespace>: namespace of the OpenShell gateway (it calls Describe and ValidateConfig).
+#   - <sandbox-namespace>: namespace where sandbox pods run, if the supervisors call the middleware
+#     from there. In the tested chart both are the gateway namespace; remove the duplicate entry.
+#   - <nemo-namespace> and <nemo-pod-port>: where NeMo runs. Egress rules match the POD port, not the
+#     Service port (for example 8000 behind a Service on port 80).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: guardrails-mw-ingress, namespace: openshell-guardrails-mw}
+spec:
+  podSelector: {matchLabels: {app: guardrails-mw}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: <gateway-namespace>}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: <sandbox-namespace>}}
+      ports: [{protocol: TCP, port: 50051}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: guardrails-mw-egress, namespace: openshell-guardrails-mw}
+spec:
+  podSelector: {matchLabels: {app: guardrails-mw}}
+  policyTypes: [Egress]
+  egress:
+    - to:  # cluster DNS (OpenShift DNS pods listen on 5353)
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-dns}}
+      ports: [{protocol: UDP, port: 5353}, {protocol: TCP, port: 5353}, {protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:  # the NeMo checks endpoint
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: <nemo-namespace>}}
+      ports: [{protocol: TCP, port: <nemo-pod-port>}]

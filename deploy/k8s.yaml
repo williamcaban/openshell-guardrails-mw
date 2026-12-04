@@ -1,0 +1,75 @@
+# Middleware deployment with TLS + JWT validation (secure by default).
+# Prerequisites (see README "Deploy on OpenShift"):
+#   - Secret guardrails-mw-tls: issued by the OpenShift service-CA through the Service annotation below.
+#   - ConfigMap gateway-jwt-public: key public.pem = the gateway's JWT public key (public material only).
+# Optional: deploy/networkpolicy.example.yaml limits who can reach the middleware and what it can reach.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: guardrails-mw, namespace: openshell-guardrails-mw}
+spec:
+  replicas: 2
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector: {matchLabels: {app: guardrails-mw}}
+  template:
+    metadata: {labels: {app: guardrails-mw}}
+    spec:
+      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false   # the middleware never calls the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: guardrails-mw}}}
+      containers:
+        - name: mw
+          # The binary build pushes :latest. Always pull, so both replicas run the same build.
+          # For production, deploy by digest: oc set image deploy/guardrails-mw mw=<image>@sha256:<digest>
+          image: image-registry.openshift-image-registry.svc:5000/openshell-guardrails-mw/guardrails-mw:latest
+          imagePullPolicy: Always
+          env:
+            - {name: GUARDRAILS_URL, value: "http://nemo-pii.guardrails.svc.cluster.local/v1/checks"}
+            # The NeMo service above is plain HTTP: request bodies and verdicts cross the cluster network
+            # unencrypted. Prefer an https URL (plus GUARDRAILS_CA_FILE for the service CA) and remove this.
+            - {name: GUARDRAILS_ALLOW_HTTP, value: "1"}
+            - {name: GUARDRAILS_MODEL, value: "default"}
+            - {name: GUARDRAILS_TIMEOUT_S, value: "5"}
+            - {name: PYTHONUNBUFFERED, value: "1"}
+            - {name: TLS_CERT_FILE, value: /tls/tls.crt}
+            - {name: TLS_KEY_FILE, value: /tls/tls.key}
+            - {name: JWT_KEY_FILE, value: /gateway-jwt/public.pem}
+            - {name: JWT_ISSUER, value: "openshell-gateway:openshell"}   # openshell-gateway:<gateway_id>
+          ports: [{containerPort: 50051}]
+          readinessProbe: {tcpSocket: {port: 50051}}
+          # kubelet gRPC probes cannot speak TLS, so liveness is a TCP check as well.
+          livenessProbe: {tcpSocket: {port: 50051}, initialDelaySeconds: 10, periodSeconds: 20, failureThreshold: 3}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: gateway-jwt, mountPath: /gateway-jwt, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: guardrails-mw-tls}
+        - name: gateway-jwt
+          configMap: {name: gateway-jwt-public}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: guardrails-mw
+  namespace: openshell-guardrails-mw
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: guardrails-mw-tls
+spec:
+  selector: {app: guardrails-mw}
+  ports: [{name: grpc, port: 50051, targetPort: 50051}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: guardrails-mw, namespace: openshell-guardrails-mw}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: guardrails-mw}}

@@ -1,0 +1,9 @@
+__pycache__/
+gen/
+.venv/
+.venv-nemo/
+.openshell-src/
+deploy/*.local.yaml
+
+# Local working notes, never committed
+HANDOFF.md

@@ -1,0 +1,24 @@
+# Test-only masking NeMo, namespace openshell-guardrails-mw. Point the middleware at it with:
+#   oc set env deploy/guardrails-mw GUARDRAILS_URL=http://nemo-mask:8000/v1/checks   (restore afterwards)
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: nemo-mask, namespace: openshell-guardrails-mw}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: nemo-mask}}
+  template:
+    metadata: {labels: {app: nemo-mask}}
+    spec:
+      containers:
+        - name: nemo
+          image: image-registry.openshift-image-registry.svc:5000/openshell-guardrails-mw/nemo-mask:latest
+          ports: [{containerPort: 8000}]
+          readinessProbe: {tcpSocket: {port: 8000}, initialDelaySeconds: 10}
+          resources: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 2Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: nemo-mask, namespace: openshell-guardrails-mw}
+spec:
+  selector: {app: nemo-mask}
+  ports: [{name: http, port: 8000, targetPort: 8000}]

@@ -1,0 +1,32 @@
+# Helm values merged into the OpenShell gateway release (chart >= 0.1.11) to register the middleware over TLS.
+# Also needs a ConfigMap in the gateway namespace with the service-CA bundle (key service-ca.crt):
+#   apiVersion: v1
+#   kind: ConfigMap
+#   metadata:
+#     name: guardrails-mw-ca
+#     namespace: <gateway namespace>
+#     annotations: {service.beta.openshift.io/inject-cabundle: "true"}
+server:
+  extraVolumes:
+    - name: guardrails-mw-ca
+      configMap: {name: guardrails-mw-ca}
+  extraVolumeMounts:
+    - {name: guardrails-mw-ca, mountPath: /etc/guardrails-mw-ca, readOnly: true}
+gatewayConfig:
+  openshell.supervisor:
+    middleware:
+      - name: guardrails-check
+        grpc_endpoint: https://guardrails-mw.openshell-guardrails-mw.svc.cluster.local:50051
+        tls_ca_cert_path: /etc/guardrails-mw-ca/service-ca.crt
+        audience: urn:openshell:extension:middleware:guardrails-check   # must equal JWT_AUDIENCE (default)
+        max_payload_bytes: 262144
+        timeout: 10s
+
+# Optional: only if guarded upstreams use a private CA (for example in-cluster services signed by the
+# OpenShift service CA). Create first, in the gateway namespace:
+#   oc -n <gateway-ns> create configmap openshell-destination-ca --from-file=ca.crt=<ca-certificate.pem>
+# Then add under the existing `supervisor:` key, or as below. All new sandboxes will trust this CA.
+# supervisor:
+#   network:
+#     additionalCaConfigMapName: openshell-destination-ca
+

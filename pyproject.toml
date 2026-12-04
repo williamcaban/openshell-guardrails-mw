@@ -1,0 +1,52 @@
+[project]
+name = "openshell-guardrails-mw"
+version = "0.3.0"
+description = "OpenShell supervisor middleware that checks request bodies with NeMo Guardrails /v1/checks"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "grpcio>=1.60",
+    "protobuf>=4.25",
+    "pyjwt[crypto]>=2.8",
+    "cryptography>=42",
+]
+
+[dependency-groups]
+# Development only, not installed in the image. grpcio-tools generates the gRPC stubs
+# (scripts/gen_stubs.sh); the generated code checks the grpcio and protobuf runtime versions,
+# so the lock file keeps generator and runtime in step. pytest, ruff and mypy run in CI.
+dev = [
+    "grpcio-tools>=1.60",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv]
+package = false  # run from the source tree with `uv run python -m guardrails_mw`
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--import-mode=importlib"
+markers = ["nemo: needs a NeMo server (started from .venv-nemo, else skipped)"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["gen", ".openshell-src", ".venv-nemo"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test case tables are clearer on one line each.
+"tests/**/*.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["guardrails_mw"]
+check_untyped_defs = true
+warn_unused_ignores = true
+# grpcio and the generated stubs ship no type information.
+ignore_missing_imports = true

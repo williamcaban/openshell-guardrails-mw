@@ -1,0 +1,42 @@
+# Test-only NeMo Guardrails server with LLM-judged rails (IORails engine), served from the nemo-mask image.
+# Prerequisites in the namespace:
+#   - Secret judge-key, field API_KEY: key for the judge model endpoint.
+#   - ConfigMap nemo-llm-config, key config.yml: output of tests/make_llm_config.py.
+# SSL_CERT_FILE points at the OpenShift service CA so an in-cluster HTTPS judge is verified.
+#   For a publicly trusted judge endpoint, remove SSL_CERT_FILE and the service-ca volume.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: nemo-llm, namespace: openshell-guardrails-mw}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: nemo-llm}}
+  template:
+    metadata: {labels: {app: nemo-llm}}
+    spec:
+      containers:
+        - name: nemo
+          image: image-registry.openshift-image-registry.svc:5000/openshell-guardrails-mw/nemo-mask:latest
+          command: ["nemoguardrails", "server", "--config", "/llmcfg", "--default-config-id", "llm", "--port", "8000"]
+          env:
+            - {name: NEMO_GUARDRAILS_IORAILS_ENGINE, value: "1"}
+            - {name: SSL_CERT_FILE, value: /service-ca/service-ca.crt}
+            - name: OPENAI_API_KEY
+              valueFrom: {secretKeyRef: {name: judge-key, key: API_KEY}}
+          ports: [{containerPort: 8000}]
+          readinessProbe: {tcpSocket: {port: 8000}, initialDelaySeconds: 10}
+          resources: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 2Gi}}
+          volumeMounts:
+            - {name: config, mountPath: /llmcfg/llm/config.yml, subPath: config.yml, readOnly: true}
+            - {name: service-ca, mountPath: /service-ca, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: nemo-llm-config}
+        - name: service-ca
+          configMap: {name: openshift-service-ca.crt}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: nemo-llm, namespace: openshell-guardrails-mw}
+spec:
+  selector: {app: nemo-llm}
+  ports: [{name: http, port: 8000, targetPort: 8000}]

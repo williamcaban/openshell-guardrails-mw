@@ -1,0 +1,31 @@
+version: 1
+
+network_middlewares:
+  guardrails:                    # stable policy-local identity
+    name: NeMo Guardrails check
+    middleware: guardrails-check # gateway registration name, NOT the manifest name
+    order: 10                    # unique across all middleware configs in the policy
+    config:
+      mode: enforce              # enforce | observe (observe logs a finding, lets traffic through)
+      # on_modified: rewrite     # forward masked text instead of denying when a rail redacts (default: deny)
+      # input_scope: all_user_turns            # input rails see every user turn, not only the latest
+      # rail_types: [input, tool_call, tool_result]   # needs the NeMo IORails engine
+      # tool_history: per_exchange             # judge tool exchanges separately, in parallel, cache passes
+    on_error: fail_closed        # HTTP-hook services accept only fail_closed
+    endpoints:
+      include:
+        - api.example.com        # replace with the destinations to guard
+
+network_policies:
+  example:
+    name: example
+    endpoints:
+      - host: api.example.com
+        port: 443
+        protocol: rest
+        rules:
+          - allow:
+              method: POST
+              path: /v1/chat/completions
+    binaries:
+      - path: /usr/bin/curl

@@ -1,0 +1,35 @@
+version: 1
+
+network_middlewares:
+  guardrails:
+    name: NeMo Guardrails check
+    middleware: guardrails-check   # gateway registration name
+    order: 10
+    config:
+      mode: enforce
+    on_error: fail_closed
+    endpoints:
+      include:
+        - httpbin.org              # guarded; httpbingo.org below is the unguarded control
+
+network_policies:
+  httpbin:
+    name: httpbin
+    endpoints:
+      - host: httpbin.org
+        port: 443
+        protocol: rest
+        rules:
+          - allow: {method: POST, path: /anything}
+    binaries:
+      - path: /usr/bin/curl
+  httpbingo:
+    name: httpbingo
+    endpoints:
+      - host: httpbingo.org
+        port: 443
+        protocol: rest
+        rules:
+          - allow: {method: POST, path: /anything}
+    binaries:
+      - path: /usr/bin/curl

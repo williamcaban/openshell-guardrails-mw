@@ -1,0 +1,15 @@
+# Add to the gateway TOML. Start this service BEFORE the gateway: the gateway
+# calls Describe at startup and refuses to start if the service is unreachable.
+# Source: examples/supervisor-middleware-content-guard/README.md (OpenShell @1baf3f5)
+[[openshell.supervisor.middleware]]
+name = "guardrails-check"               # registration name; policy `middleware:` refers to this
+grpc_endpoint = "http://host.openshell.internal:50051"   # in-cluster: http://guardrails-mw.openshell-guardrails-mw.svc.cluster.local:50051
+allow_insecure_transport = true         # DEV ONLY: plaintext, no peer auth. Use https + auth in real deployments.
+max_payload_bytes = 262144              # must be >= MAX_PAYLOAD in guardrails_mw/service.py
+timeout = "10s"                         # NeMo rails that call an LLM take ~1-2s; default 500ms is too low. Max 30s.
+
+# Production variant (TLS + JWT). The gateway verifies the service certificate; the service validates the gateway JWT.
+# grpc_endpoint = "https://guardrails-mw.example:50051"
+# tls_ca_cert_path = "/path/to/ca.pem"           # only for a private CA
+# audience = "urn:openshell:extension:middleware:guardrails-check"   # default; must equal JWT_AUDIENCE
+# (remove allow_insecure_transport)
