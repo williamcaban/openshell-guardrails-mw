@@ -245,3 +245,6 @@ All requests were safe; every one not allowed was a fail-closed denial. Some all
 - **OpenShell coverage.** WebSocket traffic and `tls: skip` are outside what this middleware inspects. Compressed and over-limit bodies are denied (`body_not_inspectable`): OpenShell offers no whole-body mode for them (gzip verified in a sandbox).
 
 AI agents: see `AGENTS.md` for how to run, test and deploy.
+
+## License
+[Apache License 2.0](LICENSE). The OpenShell protos fetched by `scripts/gen_stubs.sh` are NVIDIA's, also Apache-2.0, and are not stored in this repo.

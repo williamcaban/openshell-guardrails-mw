@@ -3,6 +3,8 @@ name = "openshell-guardrails-mw"
 version = "0.4.0"
 description = "OpenShell supervisor middleware that checks request bodies with NeMo Guardrails /v1/checks"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "grpcio>=1.60",
