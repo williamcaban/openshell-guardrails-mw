@@ -1,3 +1,7 @@
 define flow mask ssn
   $masked = execute mask_ssn
   $user_message = $masked
+
+define flow mask ssn output
+  $masked = execute mask_ssn_output
+  $bot_message = $masked

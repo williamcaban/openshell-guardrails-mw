@@ -8,6 +8,7 @@ network_middlewares:
     config:
       mode: enforce              # enforce | observe (observe logs a finding, lets traffic through)
       # on_modified: rewrite     # forward masked text instead of denying when a rail redacts (default: deny)
+      # responses: check                       # also run output rails on responses (blocks streamed replies)
       # input_scope: all_user_turns            # input rails see every user turn, not only the latest
       # rail_types: [input, tool_call, tool_result]   # needs the NeMo IORails engine
       # tool_history: per_exchange             # judge tool exchanges separately, in parallel, cache passes

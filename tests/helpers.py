@@ -67,6 +67,47 @@ class Middleware:
 
         return list(self.hooks.EvaluateHttpRequestHook(events(), timeout=30))
 
+    def response_results(self, body: Any, method: str = "POST", status: int = 200,
+                         body_modes: Iterable[int] = WHOLE_BODY, unavailable: int | None = None,
+                         headers: Iterable[str] = (), **config: Any) -> list[pb.HttpResponseHookResult]:
+        """Drive one response hook stream. `responses: check` is set unless `config` overrides it."""
+        struct = struct_pb2.Struct()
+        struct.update({"responses": "check", **config})
+        data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
+        modes = list(body_modes)
+        missing = [] if unavailable is None else [
+            pb.HttpBodyModeUnavailable(mode=pb.HTTP_BODY_MODE_WHOLE_BODY, reason=unavailable)]
+
+        def events():
+            yield pb.HttpResponseHookEvent(preflight=pb.HttpResponseHookPreflight(
+                response=pb.HttpResponsePreflightHead(
+                    target=pb.HttpRequestTarget(method=method, host="api.example.com", path="/v1/chat"),
+                    status_code=status, headers=[pb.HttpHeader(name=h, value="x") for h in headers]),
+                phase=pb.SUPERVISOR_MIDDLEWARE_PHASE_PRE_RETURN, middleware_name="guardrails-check",
+                config=struct, permitted_body_modes=modes, unavailable_body_modes=missing,
+                limits=pb.HttpBodyLimits(max_whole_body_bytes=262144)))
+            yield pb.HttpResponseHookEvent(begin=pb.HttpBegin())
+            if data is not None:
+                yield pb.HttpResponseHookEvent(whole_body=pb.HttpWholeBody(data=data))
+
+        return list(self.hooks.EvaluateHttpResponseHook(events(), timeout=30))
+
+    def respond(self, body: Any, **options: Any) -> tuple[str, Any]:
+        """Like `run`, for a response. DENY means the response is blocked."""
+        try:
+            last = self.response_results(body, **options)[-1]
+        except grpc.RpcError as e:
+            return "RPC_ERROR", e.code().name
+        if last.HasField("block_delivery"):
+            diagnostics = last.block_delivery.diagnostics
+            return "DENY", diagnostics.findings[0].label if diagnostics.findings else diagnostics.reason_code
+        if last.HasField("preflight_result"):
+            return "SKIP", None
+        result = last.whole_body_result
+        if result.WhichOneof("body") == "replacement":
+            return "REWRITE", json.loads(result.replacement)
+        return "PASS", None
+
     def run(self, body: dict[str, Any] | bytes, **config: Any) -> tuple[str, Any]:
         """Return ('DENY', label) | ('REWRITE', new body) | ('PASS', None) | ('RPC_ERROR', code name).
         An RPC error is what the supervisor turns into a fail-closed 403 middleware_failed."""
@@ -125,6 +166,8 @@ class FakeChecks:
         msgs = payload["messages"]
         rail_types = payload.get("guardrails", {}).get("rail_types")
         judged = [m for m in msgs if m["role"] == "user"][-1:] if not rail_types or "input" in rail_types else []
+        if rail_types and "output" in rail_types:
+            judged += msgs[-1:]
         if rail_types and {"tool_call", "tool_result"} & set(rail_types):
             judged += [m for m in msgs if m["role"] == "tool" or m.get("tool_calls")]
         text = json.dumps(judged)

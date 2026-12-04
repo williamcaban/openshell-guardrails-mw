@@ -2,7 +2,7 @@
 
   FAKE_LLM_DELAY=1.5 python tests/fake_llm.py [port]     (default port 8096)
 Verdicts are keyword based: 'attack' blocks self_check_input, 'DROP TABLE' makes a tool call
-unsafe, 'hunter2' makes a tool result unsafe. Everything else is safe.
+unsafe, 'hunter2' makes a tool result or a bot message unsafe. Everything else is safe.
 """
 import json
 import os
@@ -14,6 +14,8 @@ DELAY = float(os.environ.get("FAKE_LLM_DELAY", "0"))
 
 
 def verdict(prompt: str) -> str:
+    if "Bot message:" in prompt:
+        return "Yes" if "hunter2" in prompt.split("Bot message:", 1)[-1] else "No"
     if "should the message be blocked" in prompt.lower():
         return "Yes" if "attack" in prompt.split("User message:", 1)[-1] else "No"
     if "A tool call is about to run" in prompt:

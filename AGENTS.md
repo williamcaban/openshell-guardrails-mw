@@ -3,7 +3,7 @@
 Guidance for AI agents working on or operating this repo. Humans: see README.md.
 
 ## What this is
-An experimental OpenShell supervisor middleware (gRPC, HTTP hooks, `HTTP_REQUEST` / `PRE_CREDENTIALS`, whole-body mode). It sends request bodies to a NeMo Guardrails `POST /v1/checks` endpoint, using only that endpoint with the rails the server has configured, and turns the answer into allow, deny (403) or allow-with-rewritten-body. Research-preview contract: protos are pinned to OpenShell commit `1baf3f5` (identical in releases 0.1.9 and 0.1.11).
+An experimental OpenShell supervisor middleware (gRPC, HTTP hooks, `HTTP_REQUEST` / `PRE_CREDENTIALS`, and `HTTP_RESPONSE` / `PRE_RETURN`, whole-body mode). It sends request bodies, and with `responses: check` response bodies, to a NeMo Guardrails `POST /v1/checks` endpoint, using only that endpoint with the rails the server has configured, and turns the answer into allow, deny (403) or allow-with-rewritten-body. Research-preview contract: protos are pinned to OpenShell commit `1baf3f5` (identical in releases 0.1.9 and 0.1.11).
 
 ## Layout
 | Path | Purpose |
@@ -42,7 +42,7 @@ uv pip install --python .venv-nemo "nemoguardrails[server]==0.25.0"
 ALLOW_INSECURE_TRANSPORT=1 GUARDRAILS_URL=http://127.0.0.1:8099/v1/checks GUARDRAILS_MODEL=m \
   uv run python -m guardrails_mw --bind 127.0.0.1:50051
 ```
-Without `ALLOW_INSECURE_TRANSPORT=1` the process exits unless `TLS_CERT_FILE`, `TLS_KEY_FILE`, `JWT_KEY_FILE` or `JWKS_URL` plus `JWT_ISSUER`, and an `https` `GUARDRAILS_URL` (or `GUARDRAILS_ALLOW_HTTP=1`) are set. The env table and policy keys (`mode`, `on_modified`, `rail_types`, `input_scope`, `tool_history`, `non_text_parts`) are in README.md. Unset `GUARDRAILS_URL` runs a local regex demo, which is NOT a security control and is allowed only with `ALLOW_INSECURE_TRANSPORT=1`.
+Without `ALLOW_INSECURE_TRANSPORT=1` the process exits unless `TLS_CERT_FILE`, `TLS_KEY_FILE`, `JWT_KEY_FILE` or `JWKS_URL` plus `JWT_ISSUER`, and an `https` `GUARDRAILS_URL` (or `GUARDRAILS_ALLOW_HTTP=1`) are set. The env table and policy keys (`mode`, `responses`, `on_modified`, `rail_types`, `input_scope`, `tool_history`, `non_text_parts`) are in README.md. Unset `GUARDRAILS_URL` runs a local regex demo, which is NOT a security control and is allowed only with `ALLOW_INSECURE_TRANSPORT=1`.
 
 ## Test (run before claiming a change works)
 ```bash
@@ -59,13 +59,17 @@ A fake-backed or in-process pass is not proof. A bug that made the real gateway 
 3. Rewrite: same with `deploy/policy.rewrite-test.yaml` against a masking NeMo (`deploy/test-nemo-mask/`).
 4. Tool rails: add `rail_types: [input, tool_call, tool_result]` to the policy config and point the middleware at an IORails NeMo (`deploy/test-nemo-llm/`).
 5. Fail closed: scale the middleware to 0 and WAIT for the pod to be deleted (a Terminating pod keeps serving about 30 s), then expect 403 `middleware_failed`.
-6. Afterwards delete test sandboxes and test servers, and restore the middleware with `oc apply -f deploy/k8s.yaml`.
+6. Response rails and failure paths: apply `deploy/testbed/k8s.yaml` (see its header; it needs the `nemo-mask` image) and guard its host with `responses: check`. The gateway needs the service CA for the testbed (README "Guarding upstreams with a private CA") and the sandbox policy needs `allowed_ips` with its cluster IP. Output rails need a NeMo that has them (`deploy/test-nemo-mask/`, `deploy/test-nemo-llm/`).
+7. Afterwards delete test sandboxes and test servers, and restore the middleware with `oc apply -f deploy/k8s.yaml`.
    Delete local credential copies only after `sandbox list` shows the sandboxes gone: the CLI needs them to delete.
    Sandbox names are limited to 19 characters. httpbin.org allows 2 body-echo requests per second (429 above that).
 
 `test-nemo-mask/Dockerfile` copies `nemo_mask_config`, so build it from a directory that holds both.
 
 ## Gotchas
+- `oc apply` does not remove variables or volumes added with `oc set env` / `oc set volume`: after such tests use `oc replace` with the Deployment from `deploy/k8s.yaml`.
+- After changing the bindings in `Describe`, restart the gateway and re-apply policies or recreate sandboxes.
+- The `tool_call` rail blocks every call when the request carries no `tools` definitions.
 - Policy `config` values arrive as protobuf `Struct`: convert with `MessageToDict`, never `dict()` (lists would fail validation).
 - Unknown policy config keys are rejected, and an invalid config denies every request (`invalid_config`). Check existing sandbox policies before upgrading from 0.2.x.
 - Key and certificate files are re-checked at most once a second: a test that rotates them must wait past that.
@@ -90,11 +94,11 @@ A fake-backed or in-process pass is not proof. A bug that made the real gateway 
 
 ## Known limits (do not claim otherwise)
 Evidence and detail are in README.md "Test status" and "Known limits".
-- Defaults are unchanged: input rails see only the latest user message (`input_scope: all_user_turns` changes this), and tool traffic is checked only with `rail_types` listing `tool_call` / `tool_result`.
+- Defaults are unchanged: input rails see only the latest user message (`input_scope: all_user_turns` changes this), tool traffic is checked only with `rail_types` listing `tool_call` / `tool_result`, and responses only with `responses: check`.
 - Text outside the messages (`system`, `metadata`, message `name`, ...) is checked; `tools` definitions and top-level key names are not.
 - With default `tool_history: together` and the tested real judge at 5 s, requests fail closed from the fourth tool exchange. `per_exchange` avoids this but assumes each exchange can be judged alone and skips cached passes.
 - Judge latency tails cause fail-closed denials under concurrency.
-- A server with zero rails also returns `passed`; this cannot be detected.
-- Response bodies are not checked. No OTEL/OCSF emission.
-- In-process only: cert and key reload, cache expiry, `GUARDRAILS_TOKEN`, SIGTERM exit code, empty-`modified` denial, redirect refusal, JWKS refresh limit.
-- Not verified: tool rails on the RHOAI NeMo image, judge accuracy, `JWKS_URL` against a real endpoint, `dialog` / `retrieval` / `output` rail types, `deploy/networkpolicy.example.yaml`, an `https` checks URL.
+- A server with zero rails also returns `passed` when no rail type is requested; this cannot be detected.
+- Streamed responses are blocked when responses are checked. Output rails see the reply without its request. No OTEL/OCSF emission.
+- Tool rails do not work on the tested RHOAI NeMo image (0.24.0.dev0). `dialog` / `retrieval` rail types are rejected by both tested servers.
+- Not verified: a response stream crossing a middleware restart. Not tested, and out of scope: judge accuracy.

@@ -519,7 +519,7 @@ wheels = [
 
 [[package]]
 name = "openshell-guardrails-mw"
-version = "0.3.0"
+version = "0.4.0"
 source = { virtual = "." }
 dependencies = [
     { name = "cryptography" },

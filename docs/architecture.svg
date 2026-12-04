@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="680" height="470" viewBox="0 0 680 470" role="img">
-<title>OpenShell supervisor calling the guardrails middleware, which calls NeMo Guardrails</title>
-<desc>An agent in an OpenShell sandbox sends an HTTP request to the supervisor. The supervisor sends the body to the guardrails-check middleware, which posts to NeMo Guardrails /v1/checks. The verdict returns to the supervisor, which forwards to the upstream API, forwards a rewritten body, or denies with 403. Middleware errors fail closed.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="610" viewBox="0 0 800 610" role="img">
+<title>OpenShell supervisor checking requests and responses through the guardrails middleware and NeMo Guardrails</title>
+<desc>An agent in an OpenShell sandbox sends an HTTP request. The supervisor applies network policy, sends the request body to the guardrails-check middleware over gRPC with TLS and JWT, and forwards to the upstream only if the verdict allows it, possibly with a rewritten body. With the policy option responses: check, the supervisor also sends the upstream response body to the middleware before the sandbox receives it. The middleware posts to NeMo Guardrails /v1/checks: server rails or the policy rail_types for requests, output rails for responses. A denial returns 403. A middleware failure returns 403 for a request and 502 for a response. The OpenShell gateway calls Describe and ValidateConfig on the middleware.</desc>
 <style>
   text{font-family:"Red Hat Text","Helvetica Neue",Arial,sans-serif;fill:#2C2C2A}
   .t{font-size:14px;font-weight:500}.s{font-size:12px;fill:#5F5E5A}
@@ -8,31 +8,54 @@
   .teal rect{fill:#E1F5EE;stroke:#0F6E56;stroke-width:.5}.teal .t{fill:#085041}.teal .s{fill:#0F6E56}
   .purple rect{fill:#EEEDFE;stroke:#534AB7;stroke-width:.5}.purple .t{fill:#3C3489}.purple .s{fill:#534AB7}
   .arr{stroke:#5F5E5A;stroke-width:1.5;fill:none;marker-end:url(#a)}
+  .resp{stroke:#534AB7;stroke-width:1.5;fill:none;stroke-dasharray:6 4;marker-end:url(#b)}
   .dash{fill:none;stroke:#888780;stroke-width:.5;stroke-dasharray:4 4}
 </style>
-<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
-<rect width="680" height="470" fill="#FFFFFF"/>
-<rect x="20" y="30" width="460" height="260" rx="16" fill="#FFFFFF" stroke="#888780" stroke-width=".5"/>
-<text class="t" x="40" y="54">OpenShell gateway</text>
-<rect class="dash" x="40" y="70" width="180" height="110" rx="8"/>
-<text class="s" x="52" y="88">Sandbox</text>
-<g class="gray"><rect x="55" y="105" width="150" height="50" rx="8"/><text class="t" x="130" y="122" text-anchor="middle" dominant-baseline="central">Agent</text><text class="s" x="130" y="140" text-anchor="middle" dominant-baseline="central">curl, HTTP POST</text></g>
-<g class="teal"><rect x="290" y="70" width="170" height="70" rx="8"/><text class="t" x="375" y="96" text-anchor="middle" dominant-baseline="central">Supervisor</text><text class="s" x="375" y="116" text-anchor="middle" dominant-baseline="central">Policy allow, then hooks</text></g>
-<g class="gray"><rect x="530" y="70" width="120" height="70" rx="8"/><text class="t" x="590" y="96" text-anchor="middle" dominant-baseline="central">Upstream API</text><text class="s" x="590" y="116" text-anchor="middle" dominant-baseline="central">httpbin.org</text></g>
-<g class="purple"><rect x="290" y="200" width="170" height="64" rx="8"/><text class="t" x="375" y="224" text-anchor="middle" dominant-baseline="central">Middleware</text><text class="s" x="375" y="244" text-anchor="middle" dominant-baseline="central">guardrails-check, gRPC</text></g>
-<rect class="dash" x="250" y="330" width="260" height="100" rx="12"/>
-<text class="s" x="262" y="348">NeMo Guardrails server</text>
-<g class="gray"><rect x="270" y="364" width="220" height="52" rx="8"/><text class="t" x="380" y="382" text-anchor="middle" dominant-baseline="central">POST /v1/checks</text><text class="s" x="380" y="401" text-anchor="middle" dominant-baseline="central">Rails set server-side</text></g>
-<g class="gray"><rect x="40" y="340" width="190" height="56" rx="8"/><text class="t" x="135" y="358" text-anchor="middle" dominant-baseline="central">Fail closed</text><text class="s" x="135" y="378" text-anchor="middle" dominant-baseline="central">Error or timeout = 403</text></g>
-<line class="arr" x1="207" y1="120" x2="288" y2="120"/>
-<line class="arr" x1="462" y1="105" x2="528" y2="105"/>
-<line class="arr" x1="345" y1="142" x2="345" y2="198"/>
-<line class="arr" x1="405" y1="198" x2="405" y2="142"/>
-<text class="s" x="335" y="174" text-anchor="end">Request body</text>
-<text class="s" x="415" y="174">Verdict</text>
-<line class="arr" x1="345" y1="266" x2="345" y2="362"/>
-<line class="arr" x1="405" y1="362" x2="405" y2="266"/>
-<text class="s" x="335" y="316" text-anchor="end">Messages</text>
-<text class="s" x="415" y="316">passed, modified, blocked</text>
-<text class="s" x="475" y="170">Allow, deny 403, or rewrite</text>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#534AB7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<rect width="800" height="610" fill="#FFFFFF"/>
+<rect class="dash" x="20" y="30" width="180" height="140" rx="8"/>
+<text class="s" x="32" y="50" text-anchor="start">Sandbox</text>
+<g class="gray"><rect x="35" y="70" width="150" height="80" rx="8"/><text class="t" x="110" y="102" text-anchor="middle" dominant-baseline="central">Agent</text><text class="s" x="110" y="120" text-anchor="middle" dominant-baseline="central">HTTP client</text></g>
+<g class="teal"><rect x="310" y="70" width="190" height="80" rx="8"/><text class="t" x="405" y="93" text-anchor="middle" dominant-baseline="central">OpenShell supervisor</text><text class="s" x="405" y="112" text-anchor="middle" dominant-baseline="central">Network policy first,</text><text class="s" x="405" y="129" text-anchor="middle" dominant-baseline="central">then middleware hooks</text></g>
+<g class="gray"><rect x="620" y="70" width="160" height="80" rx="8"/><text class="t" x="700" y="102" text-anchor="middle" dominant-baseline="central">Upstream</text><text class="s" x="700" y="120" text-anchor="middle" dominant-baseline="central">Model, API or web page</text></g>
+<line class="arr" x1="187" y1="90" x2="308" y2="90"/>
+<line class="arr" x1="502" y1="90" x2="618" y2="90"/>
+<line class="resp" x1="618" y1="130" x2="502" y2="130"/>
+<line class="resp" x1="308" y1="130" x2="187" y2="130"/>
+<text class="s" x="248" y="81" text-anchor="middle">Request</text>
+<text class="s" x="560" y="81" text-anchor="middle">Request</text>
+<text class="s" x="560" y="149" text-anchor="middle">Response</text>
+<text class="s" x="248" y="149" text-anchor="middle">Response</text>
+<line class="arr" x1="370" y1="152" x2="370" y2="258"/>
+<line class="arr" x1="440" y1="258" x2="440" y2="152"/>
+<text class="s" x="360" y="188" text-anchor="end">Request body</text>
+<text class="s" x="360" y="206" text-anchor="end">Response body (opt-in)</text>
+<text class="s" x="360" y="224" text-anchor="end">gRPC, TLS + JWT</text>
+<text class="s" x="450" y="188" text-anchor="start">Allow, rewrite or deny</text>
+<text class="s" x="450" y="206" text-anchor="start">Denied: 403</text>
+<text class="s" x="450" y="224" text-anchor="start">Observe mode: record only</text>
+<g class="purple"><rect x="310" y="260" width="190" height="90" rx="8"/><text class="t" x="405" y="288" text-anchor="middle" dominant-baseline="central">Middleware</text><text class="s" x="405" y="307" text-anchor="middle" dominant-baseline="central">guardrails-check</text><text class="s" x="405" y="324" text-anchor="middle" dominant-baseline="central">Request and response hooks</text></g>
+<g class="teal"><rect x="35" y="270" width="150" height="70" rx="8"/><text class="t" x="110" y="296" text-anchor="middle" dominant-baseline="central">OpenShell gateway</text><text class="s" x="110" y="316" text-anchor="middle" dominant-baseline="central">Registers middleware</text></g>
+<line class="arr" x1="187" y1="305" x2="308" y2="305"/>
+<text class="s" x="248" y="296" text-anchor="middle">Describe,</text>
+<text class="s" x="248" y="322" text-anchor="middle">ValidateConfig</text>
+<g class="gray"><rect x="580" y="260" width="200" height="90" rx="8"/><text class="t" x="680" y="288" text-anchor="middle" dominant-baseline="central">Fail closed</text><text class="s" x="680" y="307" text-anchor="middle" dominant-baseline="central">Request: 403</text><text class="s" x="680" y="324" text-anchor="middle" dominant-baseline="central">Response: 502</text></g>
+<line class="dash" x1="502" y1="305" x2="578" y2="305"/>
+<text class="s" x="540" y="296" text-anchor="middle">on error</text>
+<line class="arr" x1="370" y1="352" x2="370" y2="438"/>
+<line class="arr" x1="440" y1="438" x2="440" y2="352"/>
+<text class="s" x="360" y="382" text-anchor="end">Messages</text>
+<text class="s" x="360" y="400" text-anchor="end">HTTPS (HTTP is opt-in)</text>
+<text class="s" x="450" y="391" text-anchor="start">passed, modified, blocked</text>
+<rect class="dash" x="160" y="440" width="490" height="125" rx="12"/>
+<text class="s" x="174" y="460" text-anchor="start">NeMo Guardrails server: POST /v1/checks, rails configured server-side</text>
+<g class="gray"><rect x="175" y="475" width="225" height="75" rx="8"/><text class="t" x="287" y="496" text-anchor="middle" dominant-baseline="central">Requests</text><text class="s" x="287" y="514" text-anchor="middle" dominant-baseline="central">Server rails, or policy</text><text class="s" x="287" y="532" text-anchor="middle" dominant-baseline="central">rail_types (input, tool)</text></g>
+<g class="gray"><rect x="410" y="475" width="225" height="75" rx="8"/><text class="t" x="522" y="504" text-anchor="middle" dominant-baseline="central">Responses</text><text class="s" x="522" y="523" text-anchor="middle" dominant-baseline="central">Output rails</text></g>
+<line class="arr" x1="35" y1="590" x2="75" y2="590"/>
+<text class="s" x="83" y="594" text-anchor="start">Request path</text>
+<line class="resp" x1="190" y1="590" x2="230" y2="590"/>
+<text class="s" x="238" y="594" text-anchor="start">Response path: checked only with policy responses: check; streamed replies are then blocked</text>
 </svg>

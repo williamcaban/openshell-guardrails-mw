@@ -1,6 +1,15 @@
 import pytest
 
-from guardrails_mw.policy import Mode, OnModified, Policy, PolicyError, ToolHistory, parse_policy, validate_config
+from guardrails_mw.policy import (
+    Mode,
+    OnModified,
+    Policy,
+    PolicyError,
+    Responses,
+    ToolHistory,
+    parse_policy,
+    validate_config,
+)
 
 
 def test_defaults():
@@ -41,3 +50,10 @@ def test_invalid_configs(config, message):
 def test_patterns_are_compiled_once():
     p = parse_policy({"patterns": {"secret": "api[_ ]key"}})
     assert p.demo_patterns[0][0] == "secret" and p.demo_patterns[0][1].search("my API_KEY")
+
+
+def test_responses_are_skipped_by_default():
+    assert parse_policy({}).responses is Responses.SKIP
+    assert parse_policy({"responses": "check"}).responses is Responses.CHECK
+    with pytest.raises(PolicyError):
+        parse_policy({"responses": True})

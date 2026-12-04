@@ -33,6 +33,11 @@ class InputScope(StrEnum):
     ALL_USER_TURNS = "all_user_turns"
 
 
+class Responses(StrEnum):
+    SKIP = "skip"
+    CHECK = "check"  # run output rails on the upstream's response before the sandbox gets it
+
+
 class ToolHistory(StrEnum):
     TOGETHER = "together"
     PER_EXCHANGE = "per_exchange"
@@ -53,6 +58,7 @@ class Policy:
     non_text_parts: NonTextParts = NonTextParts.DENY
     input_scope: InputScope = InputScope.LATEST_USER
     tool_history: ToolHistory = ToolHistory.TOGETHER
+    responses: Responses = Responses.SKIP
     # None: send no `guardrails` object, so the server applies the rails it has configured.
     rail_types: tuple[str, ...] | None = None
     # Demo mode only (no GUARDRAILS_URL): label -> regex. Not a security control.
@@ -81,6 +87,7 @@ _ENUM_KEYS: dict[str, type[StrEnum]] = {
     "non_text_parts": NonTextParts,
     "input_scope": InputScope,
     "tool_history": ToolHistory,
+    "responses": Responses,
 }
 KNOWN_KEYS = frozenset(_ENUM_KEYS) | {"rail_types", "patterns"}
 

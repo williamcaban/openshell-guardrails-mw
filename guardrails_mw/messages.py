@@ -77,6 +77,119 @@ def parse_body(raw: bytes) -> RequestBody:
     )
 
 
+# Response envelope fields that identify or describe the answer and are not model output.
+RESPONSE_ENVELOPE_KEYS = frozenset({"id", "object", "created", "model", "system_fingerprint", "service_tier"})
+
+
+@dataclass(frozen=True)
+class ResponseBody:
+    raw: bytes
+    obj: Any  # the parsed JSON value, or None when the body is not strict JSON
+    ambiguous: bool
+    # The texts the output rails judge as assistant replies: one per chat completion choice with
+    # content, or the whole body when it is not a chat completion. Empty strings are left out.
+    texts: list[str]
+    # Other model output in a chat completion: tool calls, refusals, reasoning and unknown fields.
+    extra_text: str
+    # A masked answer can be written back: a chat completion with exactly one choice and text content.
+    rewritable: bool
+    # A binary body, or a content part or audio field that text rails cannot read.
+    has_non_text_parts: bool
+
+
+def parse_response(raw: bytes) -> ResponseBody:
+    obj, ambiguous = _strict_json(raw)
+    choices = obj.get("choices") if isinstance(obj, dict) else None
+    if not (isinstance(choices, list) and choices and all(_is_chat_choice(c) for c in choices)):
+        binary = False
+        if obj is not None:
+            text = "\n".join(_strings(obj))
+        else:
+            try:
+                text = raw.decode("utf-8")
+                binary = "\x00" in text
+            except UnicodeDecodeError:
+                text, binary = raw.decode("utf-8", "replace"), True
+        return ResponseBody(raw, obj, ambiguous, [text] if text.strip() else [], "", rewritable=False,
+                            has_non_text_parts=binary)
+    assert isinstance(obj, dict)
+    texts: list[str] = []
+    extra = [s for k, v in obj.items() if k not in RESPONSE_ENVELOPE_KEYS | {"choices"} for s in _strings(v)]
+    non_text = False
+    for choice in choices:
+        message = choice["message"]
+        content = message.get("content")
+        if isinstance(content, (str, list)):
+            non_text = non_text or _has_non_text_part(content)
+            if (text := _flatten(content)).strip():
+                texts.append(text)
+        elif content is not None:
+            extra += _strings(content)
+        non_text = non_text or message.get("audio") is not None
+        extra += [s for k, v in choice.items() if k not in {"message", "index", "finish_reason"} for s in _strings(v)]
+        for key, value in message.items():
+            if key == "tool_calls" and isinstance(value, list):
+                extra += [s for call in value for s in _tool_call_strings(call)]
+            elif key not in {"role", "content"}:
+                extra += _strings(value)
+    rewritable = len(choices) == 1 and len(texts) == 1
+    return ResponseBody(raw, obj, ambiguous, texts, "\n".join(s for s in extra if s.strip()), rewritable,
+                        has_non_text_parts=non_text)
+
+
+def _is_chat_choice(choice: Any) -> bool:
+    return isinstance(choice, dict) and isinstance(choice.get("message"), dict)
+
+
+def _tool_call_strings(call: Any) -> list[str]:
+    """The text of one tool call, without its generated id and constant type."""
+    if not isinstance(call, dict):
+        return _strings(call)
+    return [s for k, v in call.items() if k not in {"id", "type", "index"}
+            for s in (_function_strings(v) if k == "function" else _strings(v))]
+
+
+def _function_strings(function: Any) -> list[str]:
+    if not isinstance(function, dict):
+        return _strings(function)
+    known = [f"tool call {function.get('name', '')}: {function.get('arguments', '')}"]
+    return known + [s for k, v in function.items() if k not in {"name", "arguments"} for s in _strings([k, v])]
+
+
+def replace_response_content(body: ResponseBody, new_text: str) -> bytes | None:
+    """Return a chat completion with its only choice's text replaced, or None when that is not
+    possible (the caller blocks). Token log probabilities are removed: they repeat the old text."""
+    if not body.rewritable:
+        return None
+    obj = copy.deepcopy(body.obj)
+    choice = obj["choices"][0]
+    if not _set_text(choice["message"], new_text):
+        return None
+    if "logprobs" in choice:
+        choice["logprobs"] = None
+    return json.dumps(obj, separators=(",", ":")).encode()
+
+
+def _set_text(message: Message, new_text: str) -> bool:
+    """Replace a message's text content. With content parts, the first text part gets the new
+    text and other text parts go. False when there is no text to replace."""
+    content = message.get("content")
+    if isinstance(content, str):
+        message["content"] = new_text
+        return True
+    if not isinstance(content, list):
+        return False
+    kept, placed = [], False
+    for part in content:
+        if not _is_text_part(part):
+            kept.append(part)
+        elif not placed:
+            kept.append({**part, "text": new_text})
+            placed = True
+    message["content"] = kept
+    return placed
+
+
 def _strict_json(raw: bytes) -> tuple[Any, bool]:
     """Return (value, ambiguous). value is None when raw is not JSON or is ambiguous."""
     def unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -161,25 +274,8 @@ def replace_last_user_content(body: RequestBody, new_text: str) -> bytes | None:
         return None
     obj = copy.deepcopy(body.obj)
     for m in reversed(obj["messages"]):
-        if not (isinstance(m, dict) and m.get("role") == "user"):
-            continue
-        content = m.get("content")
-        if isinstance(content, str):
-            m["content"] = new_text
-        elif isinstance(content, list):  # the first text part gets the masked text, other text parts go
-            kept, placed = [], False
-            for part in content:
-                if not _is_text_part(part):
-                    kept.append(part)
-                elif not placed:
-                    kept.append({**part, "text": new_text})
-                    placed = True
-            if not placed:
-                return None
-            m["content"] = kept
-        else:
-            return None
-        return json.dumps(obj, separators=(",", ":")).encode()
+        if isinstance(m, dict) and m.get("role") == "user":
+            return json.dumps(obj, separators=(",", ":")).encode() if _set_text(m, new_text) else None
     return None
 
 

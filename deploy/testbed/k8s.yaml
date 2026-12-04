@@ -1,0 +1,42 @@
+# Test-only HTTPS testbed (deploy/testbed/testbed.py), served from the nemo-mask image (it has Python).
+# Before applying, in the middleware namespace:
+#   oc create configmap testbed --from-file=testbed.py=deploy/testbed/testbed.py --from-file=jwks.json=<jwks file>
+# jwks.json holds PUBLIC keys only. Delete everything here after the test run.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: testbed, namespace: openshell-guardrails-mw}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: testbed}}
+  template:
+    metadata: {labels: {app: testbed}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: testbed
+          image: image-registry.openshift-image-registry.svc:5000/openshell-guardrails-mw/nemo-mask:latest
+          command: ["python", "/testbed/testbed.py"]
+          env:
+            - {name: NEMO_URL, value: "http://nemo-mask:8000/v1/checks"}
+            - {name: MODEL_URL, value: "http://nemo-llm:8000/v1/chat/completions"}
+            - {name: JWKS_FILE, value: /testbed/jwks.json}
+          ports: [{containerPort: 8443}]
+          readinessProbe: {tcpSocket: {port: 8443}}
+          volumeMounts:
+            - {name: code, mountPath: /testbed, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+      volumes:
+        - name: code
+          configMap: {name: testbed}
+        - name: tls
+          secret: {secretName: testbed-tls}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: testbed
+  namespace: openshell-guardrails-mw
+  annotations: {service.beta.openshift.io/serving-cert-secret-name: testbed-tls}
+spec:
+  selector: {app: testbed}
+  ports: [{name: https, port: 8443, targetPort: 8443}]

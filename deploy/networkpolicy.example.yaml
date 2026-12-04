@@ -1,5 +1,5 @@
-# Network policies for the middleware namespace. NOT VERIFIED on a cluster: edit, apply, then run the
-# end-to-end checks in AGENTS.md. A wrong rule blocks the middleware, and every guarded request then
+# Network policies for the middleware namespace. Verified on OpenShift on 2026-12-04 with the
+# placeholders filled in: edit, apply, then run the end-to-end checks in AGENTS.md. A wrong rule blocks the middleware, and every guarded request then
 # fails closed (403 middleware_failed).
 #
 # Edit before applying:

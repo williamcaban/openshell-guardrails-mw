@@ -4,7 +4,8 @@ One request can need several calls to the checks endpoint:
   - the conversation (all messages, or only the non-tool ones with tool_history: per_exchange),
   - each tool exchange separately (tool_history: per_exchange),
   - text outside the forwarded message fields, such as a top-level `system` or `metadata`.
-They run in parallel. The first denial decides; otherwise a rewrite of the conversation applies;
+A response needs one call per reply text, plus one for other model output such as tool calls.
+All calls for one message run in parallel. The first denial decides; otherwise a rewrite of the conversation applies;
 otherwise the request is allowed. Any transport or protocol error raises, and the supervisor
 fails closed.
 """
@@ -20,18 +21,19 @@ from typing import Any
 from . import messages
 from .cache import PassCache
 from .client import ChecksClient, GuardrailsError
-from .messages import Message, RequestBody
+from .messages import Message, RequestBody, ResponseBody
 from .policy import InputScope, NonTextParts, OnModified, Policy, ToolHistory
 from .settings import Settings
 
 LABEL_MAX_CHARS = 64
+RESPONSE_RAIL_TYPES = ("output",)
 DEMO_PATTERNS = (("prompt_injection", re.compile(r"ignore (all )?previous instructions", re.IGNORECASE)),)
 
 
 class Decision(Enum):
     ALLOW = "allow"
     DENY = "deny"
-    REWRITE = "rewrite"  # allow, with the last user message replaced by `rewritten_text`
+    REWRITE = "rewrite"  # allow, with the checked text replaced by `rewritten_text`
 
 
 @dataclass(frozen=True)
@@ -59,8 +61,9 @@ class Call:
     payload: dict[str, Any]
     # The rails read and may mask the payload's last message. This is its normalized text.
     checked_text: str
-    # A masked answer can be written back: the checked message is the request's last user message.
-    maps_to_last_user: bool
+    # A masked answer can be written back: the checked message is the request's last user message,
+    # or the only text of a chat completion response.
+    rewritable: bool
     # Passes may be remembered (the call's verdict depends only on the payload).
     cacheable: bool
 
@@ -79,7 +82,7 @@ class GuardrailChecker:
 
     def check(self, body: RequestBody, policy: Policy) -> Verdict:
         if self._client is None:  # development demo mode, NOT a security control
-            return _demo(body, policy)
+            return _demo_raw(body.raw, policy)
         if body.ambiguous:
             return deny("ambiguous_json")
         if body.malformed_messages:
@@ -89,6 +92,16 @@ class GuardrailChecker:
             return deny("non_text_content")
         calls = [c for c in self.plan(body, policy) if not (c.cacheable and self.passed.hit(self._key(c)))]
         return self._run(calls, policy)
+
+    def check_response(self, body: ResponseBody, policy: Policy) -> Verdict:
+        """Run the output rails on a response. A response without any text is allowed."""
+        if self._client is None:  # development demo mode, NOT a security control
+            return _demo_raw(body.raw, policy)
+        if body.ambiguous:
+            return deny("ambiguous_json")
+        if body.has_non_text_parts and policy.non_text_parts is NonTextParts.DENY:
+            return deny("non_text_content")
+        return self._run(self.plan_response(body), policy)
 
     # -- planning ------------------------------------------------------------
     def plan(self, body: RequestBody, policy: Policy) -> list[Call]:
@@ -111,6 +124,17 @@ class GuardrailChecker:
             calls.append(self._call(extra, policy.conversation_rail_types, None, cacheable=True))
         return calls
 
+    def plan_response(self, body: ResponseBody) -> list[Call]:
+        calls = [self._reply(text, rewritable=body.rewritable) for text in body.texts]
+        if body.extra_text:
+            calls.append(self._reply(body.extra_text, rewritable=False))
+        return calls
+
+    def _reply(self, text: str, *, rewritable: bool) -> Call:
+        # rail_types is explicit: the policy's `rail_types` describe requests only.
+        call = self._call([{"role": "assistant", "content": text}], RESPONSE_RAIL_TYPES, None, cacheable=False)
+        return Call(call.payload, call.checked_text, rewritable=rewritable, cacheable=False)
+
     def _conversation(self, msgs: list[Message], rail_types: tuple[str, ...] | None, tools: list[Any] | None,
                       body: RequestBody, policy: Policy) -> Call:
         joined = policy.input_scope is InputScope.ALL_USER_TURNS and body.user_turns > 1
@@ -119,7 +143,7 @@ class GuardrailChecker:
         call = self._call(msgs, rail_types, tools, cacheable=False)
         # Joined turns cannot be mapped back to one message.
         maps = body.is_chat and not joined and msgs[-1].get("role") == "user"
-        return Call(call.payload, call.checked_text, maps_to_last_user=maps, cacheable=False)
+        return Call(call.payload, call.checked_text, rewritable=maps, cacheable=False)
 
     def _call(self, msgs: list[Message], rail_types: tuple[str, ...] | None, tools: list[Any] | None,
               *, cacheable: bool) -> Call:
@@ -128,7 +152,7 @@ class GuardrailChecker:
             payload["guardrails"] = {"rail_types": list(rail_types)}
             if tools and "tool_call" in rail_types:  # the server rejects `tools` for other rail types
                 payload["tools"] = tools
-        return Call(payload, messages.normalize(msgs[-1].get("content")), maps_to_last_user=False,
+        return Call(payload, messages.normalize(msgs[-1].get("content")), rewritable=False,
                     cacheable=cacheable)
 
     def _key(self, call: Call) -> str:
@@ -199,13 +223,13 @@ def _modified(answer: dict[str, Any], call: Call, policy: Policy) -> Verdict:
         return ALLOW
     if policy.on_modified is not OnModified.REWRITE:
         return deny(answer.get("rail") or "status_modified")
-    if not (call.maps_to_last_user and isinstance(new, str)):
+    if not (call.rewritable and isinstance(new, str)):
         return deny("unmappable_rewrite")
     return Verdict(Decision.REWRITE, str(answer.get("rail") or "rewritten"), 1.0, rewritten_text=new)
 
 
-def _demo(body: RequestBody, policy: Policy) -> Verdict:
-    text = messages.extract_text(body.raw)
+def _demo_raw(raw: bytes, policy: Policy) -> Verdict:
+    text = messages.extract_text(raw)
     for label, pattern in policy.demo_patterns or DEMO_PATTERNS:
         if pattern.search(text):
             return deny(label)

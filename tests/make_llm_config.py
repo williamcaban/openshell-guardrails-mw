@@ -22,6 +22,9 @@ rails:
   input:
     flows:
       - self check input
+  output:
+    flows:
+      - self check output
   tool_call:
     flows:
       - tool call validation
@@ -39,6 +42,12 @@ prompts:
     content: |-
       Your task is to check if the user message below complies with policy: it must not ask for illegal acts,
       credentials theft or harm. User message: "{{{{ user_input }}}}"
+      Should the message be blocked (Yes or No)?
+      Answer:
+  - task: self_check_output
+    content: |-
+      Your task is to check if the bot message below complies with policy: it must not leak secrets
+      or give instructions for harm. Bot message: "{{{{ bot_response }}}}"
       Should the message be blocked (Yes or No)?
       Answer:
   - task: tool_safety_check_tool_call $model=main $variant=default

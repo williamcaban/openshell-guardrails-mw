@@ -6,3 +6,6 @@ rails:
   input:
     flows:
       - mask ssn
+  output:
+    flows:
+      - mask ssn output

@@ -44,7 +44,7 @@ def text_of(payload):
 
 
 # -- answers -------------------------------------------------------------------
-CONVERSATION = Call({"messages": [U]}, "hi", maps_to_last_user=True, cacheable=False)
+CONVERSATION = Call({"messages": [U]}, "hi", rewritable=True, cacheable=False)
 
 
 @pytest.mark.parametrize("answer, decision, label", [
